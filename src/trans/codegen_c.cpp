@@ -659,18 +659,24 @@ namespace {
                     << "static inline bool add128_o(uint128_t a, uint128_t b, uint128_t* o) { o->lo = a.lo + b.lo; o->hi = a.hi + b.hi + (o->lo < a.lo ? 1 : 0); return (o->hi < a.hi); }\n"
                     // Returns true if overflow happens (res > a)
                     << "static inline bool sub128_o(uint128_t a, uint128_t b, uint128_t* o) { o->lo = a.lo - b.lo; o->hi = a.hi - b.hi - (a.lo < b.lo ? 1 : 0); return (o->hi > a.hi); }\n"
-                    // Serial shift+add
+                    // Schoolbook multiply on 64-bit halves, each 64x64 product from 32-bit limbs (no 128-bit type here).
+                    // The low 128 bits of the product are the result; it overflows if the high 128 bits are not zero.
+                    << "static inline uint64_t mul64_wide(uint64_t a, uint64_t b, uint64_t* lo) {"
+                    << " uint64_t a0 = a & 0xFFFFFFFFull, a1 = a >> 32, b0 = b & 0xFFFFFFFFull, b1 = b >> 32;"
+                    << " uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;"
+                    << " uint64_t mid = (p00 >> 32) + (p01 & 0xFFFFFFFFull) + (p10 & 0xFFFFFFFFull);"
+                    << " *lo = (mid << 32) | (p00 & 0xFFFFFFFFull);"
+                    << " return p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);"
+                    << "}\n"
                     << "static inline bool mul128_o(uint128_t a, uint128_t b, uint128_t* o) {"
-                    << " bool of = false;"
-                    << " o->hi = 0; o->lo = 0;"
-                    << " for(int i=0;i<128;i++){"
-                    <<  " uint64_t m = (1ull << (i % 64));"
-                    <<  " if(a.hi==0&&a.lo<m)   break;"
-                    <<  " if(i>=64&&a.hi<m) break;"
-                    <<  " if( m & (i >= 64 ? a.hi : a.lo) ) of |= add128_o(*o, b, o);"
-                    <<  " b.hi = (b.hi << 1) | (b.lo >> 63);"
-                    <<  " b.lo = (b.lo << 1);"
-                    << " }"
+                    << " uint64_t lo, t1lo, t2lo;"
+                    << " uint64_t hi = mul64_wide(a.lo, b.lo, &lo);"
+                    << " uint64_t t1hi = mul64_wide(a.lo, b.hi, &t1lo);"
+                    << " uint64_t t2hi = mul64_wide(a.hi, b.lo, &t2lo);"
+                    << " bool of = (a.hi != 0 && b.hi != 0) || t1hi != 0 || t2hi != 0;"
+                    << " uint64_t h1 = hi + t1lo; if( h1 < hi ) of = true;"
+                    << " uint64_t h2 = h1 + t2lo; if( h2 < h1 ) of = true;"
+                    << " o->lo = lo; o->hi = h2;"
                     << " return of;"
                     << "}\n"
                     // Long division
@@ -5768,6 +5774,13 @@ namespace {
                             m_of << se.params[f.index].as_Reg().spec.as_Explicit();
                             continue;
                         }
+                        bool is_x86 = Target_GetCurSpec().m_arch.m_name == "x86" || Target_GetCurSpec().m_arch.m_name == "x86_64";
+                        bool is_vreg = false;   // x86 xmm/ymm/zmm class: `x`/`y`/`z` select the vector width
+                        if( const auto* r = se.params[f.index].opt_Reg() ) {
+                            if( const auto* c = r->spec.opt_Class() ) {
+                                is_vreg = (*c == AsmCommon::RegisterClass::x86_xmm || *c == AsmCommon::RegisterClass::x86_ymm || *c == AsmCommon::RegisterClass::x86_zmm);
+                            }
+                        }
                         switch( f.modifier )
                         {
                         case '\0':
@@ -5777,6 +5790,29 @@ namespace {
                             break;
                         case 'e':
                             m_of << 'k';    // x86: `k` selects eax instead of rax
+                            break;
+                        case 'x':
+                            if( is_x86 )
+                                m_of << (is_vreg ? 'x' : 'w');  // x86: xmm0, or ax (`w`, 16 bits)
+                            else
+                                m_of << 'x';    // aarch64: x0, the same letter in GCC
+                            break;
+                        case 'l':
+                            m_of << 'b';    // x86: al
+                            break;
+                        case 'h':
+                            m_of << 'h';    // x86: ah
+                            break;
+                        case 'y':
+                            m_of << 't';    // x86: ymm0
+                            break;
+                        case 'z':
+                            m_of << 'g';    // x86: zmm0
+                            break;
+                        case 'w':
+                            if( is_x86 )
+                                MIR_TODO(mir_res, "Asm2 GCC: modifier " << f.modifier << " - " << stmt);
+                            m_of << 'w';    // aarch64: w0
                             break;
                         default:
                             MIR_TODO(mir_res, "Asm2 GCC: modifier " << f.modifier << " - " << stmt);

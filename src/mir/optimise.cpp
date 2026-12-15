@@ -1485,11 +1485,21 @@ bool MIR_Optimise_Inlining(::MIR::TypeResolve& state, ::MIR::Function& fcn, bool
             DEBUG("- Insert argument lval assignments");
             for(auto& val : cloner.const_assignments)
             {
+                // A `Borrow` argument (`&place` passed directly to the call) is copied too: the new local is a
+                // reference to the same place, and its type is the reference type.
                 ::HIR::TypeRef  tmp;
-                auto ty = val.is_Constant() ? state.get_const_type(val.as_Constant()) : state.get_lvalue_type(tmp, val.as_LValue()).clone();
+                ::HIR::TypeRef  ty;
+                if( val.is_Constant() )
+                    ty = state.get_const_type(val.as_Constant());
+                else if( val.is_LValue() )
+                    ty = state.get_lvalue_type(tmp, val.as_LValue()).clone();
+                else
+                    ty = ::HIR::TypeRef::new_borrow(val.as_Borrow().type, state.get_lvalue_type(tmp, val.as_Borrow().val).clone());
                 auto lv = ::MIR::LValue::new_Local( static_cast<unsigned>(fcn.locals.size()) );
                 fcn.locals.push_back( mv$(ty) );
-                auto rval = val.is_Constant() ? ::MIR::RValue(mv$(val.as_Constant())) : ::MIR::RValue( mv$(val.as_LValue()) );
+                auto rval = val.is_Constant() ? ::MIR::RValue(mv$(val.as_Constant()))
+                    : val.is_LValue() ? ::MIR::RValue( mv$(val.as_LValue()) )
+                    : ::MIR::RValue::make_Borrow({ val.as_Borrow().type, false, mv$(val.as_Borrow().val) });
                 auto stmt = ::MIR::Statement::make_Assign({ mv$(lv), mv$(rval) });
                 DEBUG("++ " << stmt);
                 new_blocks[0].statements.insert( new_blocks[0].statements.begin(), mv$(stmt) );
@@ -6235,7 +6245,7 @@ void MIR_OptimiseCrate(::HIR::Crate& crate, bool do_minimal_optimisation)
     ov.visit_crate(crate);
 }
 
-void MIR_OptimiseCrate_Inlining(const ::HIR::Crate& crate, TransList& list, bool post_save)
+void MIR_OptimiseCrate_Inlining(const ::HIR::Crate& crate, TransList& list, bool post_save, bool do_inline)
 {
     TRACE_FUNCTION;
 
@@ -6312,14 +6322,15 @@ void MIR_OptimiseCrate_Inlining(const ::HIR::Crate& crate, TransList& list, bool
 
             if( mono_fcn.code )
             {
-                did_inline_on_pass |= MIR_OptimiseInline(resolve, ip, *mono_fcn.code, mono_fcn.arg_tys, mono_fcn.ret_ty, list);
+                if( do_inline )
+                    did_inline_on_pass |= MIR_OptimiseInline(resolve, ip, *mono_fcn.code, mono_fcn.arg_tys, mono_fcn.ret_ty, list);
 
                 MIR_Cleanup(resolve, ip, *mono_fcn.code, mono_fcn.arg_tys, mono_fcn.ret_ty);
             }
             else if( hir_fcn.m_code )
             {
                 auto& mir = hir_fcn.m_code.get_mir_or_error_mut(Span());
-                bool did_opt = MIR_OptimiseInline(resolve, ip, mir, hir_fcn.m_args, hir_fcn.m_return, list);
+                bool did_opt = do_inline && MIR_OptimiseInline(resolve, ip, mir, hir_fcn.m_args, hir_fcn.m_return, list);
                 mir.trans_enum_state = ::MIR::EnumCachePtr();   // Clear MIR enum cache
                 did_inline_on_pass |= did_opt;
 

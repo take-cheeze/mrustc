@@ -3701,7 +3701,9 @@ bool TraitResolution::find_trait_impls_crate(const Span& sp,
         {
             if( const auto* e = ty.data().opt_Generic() )
             {
-                if( e->binding == g.binding && e->name == g.name )
+                // `GenericRef` equality: the binding, and the name only for placeholders. A method generic can be
+                // named differently in the trait and in the impl (`fn fold_with<F>` / `fn fold_with<G>`).
+                if( *e == g )
                 {
                     return ::HIR::Compare::Equal;
                 }
@@ -3747,7 +3749,7 @@ bool TraitResolution::find_trait_impls_crate(const Span& sp,
         {
             if( const auto* e = v.opt_Generic() )
             {
-                if( e->binding == g.binding && e->name == g.name )
+                if( *e == g )
                 {
                     return ::HIR::Compare::Equal;
                 }
@@ -4719,7 +4721,8 @@ const ::HIR::TypeRef* TraitResolution::autoderef(const Span& sp, const ::HIR::Ty
 
 unsigned int TraitResolution::autoderef_find_method(const Span& sp,
         const HIR::t_trait_list& traits, const ::std::vector<unsigned>& ivars, const ::HIR::TypeRef& top_ty, const RcString& method_name,
-        /* Out -> */::std::vector<::std::pair<AutoderefBorrow,::HIR::Path>>& possibilities
+        /* Out -> */::std::vector<::std::pair<AutoderefBorrow,::HIR::Path>>& possibilities,
+        bool* out_fuzzy_inherent
         ) const
 {
     try {
@@ -4761,24 +4764,24 @@ unsigned int TraitResolution::autoderef_find_method(const Span& sp,
         DEBUG(deref_count << ": " << ty);
 
         // Non-referenced
-        if( this->find_method(sp, traits, ivars, ty, method_name,  cur_access, AutoderefBorrow::None, possibilities) )
+        if( this->find_method(sp, traits, ivars, ty, method_name,  cur_access, AutoderefBorrow::None, possibilities, out_fuzzy_inherent) )
         {
             DEBUG("FOUND *{" << deref_count << "}, fcn_path = " << possibilities.back().second);
         }
 
         // Auto-ref
         auto borrow_ty = ::HIR::TypeRef::new_borrow(::HIR::BorrowType::Shared, ty.clone());
-        if( this->find_method(sp, traits, ivars, borrow_ty, method_name,  MethodAccess::Move, AutoderefBorrow::Shared, possibilities) )
+        if( this->find_method(sp, traits, ivars, borrow_ty, method_name,  MethodAccess::Move, AutoderefBorrow::Shared, possibilities, out_fuzzy_inherent) )
         {
             DEBUG("FOUND & *{" << deref_count << "}, fcn_path = " << possibilities.back().second);
         }
         borrow_ty.get_unique().as_Borrow().type = ::HIR::BorrowType::Unique;
-        if( cur_access >= MethodAccess::Unique && this->find_method(sp, traits, ivars, borrow_ty, method_name,  MethodAccess::Move, AutoderefBorrow::Unique, possibilities) )
+        if( cur_access >= MethodAccess::Unique && this->find_method(sp, traits, ivars, borrow_ty, method_name,  MethodAccess::Move, AutoderefBorrow::Unique, possibilities, out_fuzzy_inherent) )
         {
             DEBUG("FOUND &mut *{" << deref_count << "}, fcn_path = " << possibilities.back().second);
         }
         borrow_ty.get_unique().as_Borrow().type = ::HIR::BorrowType::Owned;
-        if( cur_access >= MethodAccess::Move && this->find_method(sp, traits, ivars, borrow_ty, method_name,  MethodAccess::Move, AutoderefBorrow::Owned, possibilities) )
+        if( cur_access >= MethodAccess::Move && this->find_method(sp, traits, ivars, borrow_ty, method_name,  MethodAccess::Move, AutoderefBorrow::Owned, possibilities, out_fuzzy_inherent) )
         {
             DEBUG("FOUND &move *{" << deref_count << "}, fcn_path = " << possibilities.back().second);
         }
@@ -4941,7 +4944,8 @@ const ::HIR::TypeRef* TraitResolution::check_method_receiver(const Span& sp, con
 
 bool TraitResolution::find_method(const Span& sp,
     const HIR::t_trait_list& traits, const ::std::vector<unsigned>& ivars, const ::HIR::TypeRef& ty, const RcString& method_name, MethodAccess access,
-    AutoderefBorrow borrow_type, /* Out -> */::std::vector<::std::pair<AutoderefBorrow,::HIR::Path>>& possibilities
+    AutoderefBorrow borrow_type, /* Out -> */::std::vector<::std::pair<AutoderefBorrow,::HIR::Path>>& possibilities,
+    bool* out_fuzzy_inherent
     ) const
 {
     bool rv = false;
@@ -4975,7 +4979,10 @@ bool TraitResolution::find_method(const Span& sp,
         auto cmp = ftic_check_params(sp, ::HIR::SimplePath(), nullptr, self_ty, impl.m_params, {}, impl.m_type, impl_params);
         if( cmp != HIR::Compare::Unequal )
         {
-            DEBUG("Found `impl" << impl.m_params.fmt_args() << " " << impl.m_type << "` fn " << method_name/* << " - " << top_ty*/);
+            DEBUG("Found `impl" << impl.m_params.fmt_args() << " " << impl.m_type << "` fn " << method_name/* << " - " << top_ty*/ << (cmp == HIR::Compare::Fuzzy ? " (fuzzy)" : ""));
+            if( cmp == HIR::Compare::Fuzzy && out_fuzzy_inherent ) {
+                *out_fuzzy_inherent = true;
+            }
             possibilities.push_back(::std::make_pair( borrow_type, ::HIR::Path(self_ty.clone(), method_name, {}) ));
             DEBUG("++ " << possibilities.back());
             rv = true;
@@ -5181,6 +5188,47 @@ bool TraitResolution::find_method(const Span& sp,
         }
 
         // If the method was found on the trait object, prefer that over all others.
+        if( found_trait_object )
+        {
+            return rv;
+        }
+    }
+
+    // 4b. A custom receiver can have a trait object as `Self` somewhere inside the receiver type, e.g.
+    //     `self: Pin<&mut Self>` on a `Pin<&mut dyn Trait>`. `get_inner_type` only looks at the type itself,
+    //     a reference to it, or a `Box`, so look for trait objects in the type and let the receiver pick `Self`.
+    {
+        ::std::vector<const ::HIR::TypeRef*>   trait_objects;
+        visit_ty_with(ty, [&](const ::HIR::TypeRef& t)->bool {
+            if( t.data().is_TraitObject() ) {
+                trait_objects.push_back(&t);
+            }
+            return false;   // Keep visiting, there can be more than one
+            });
+        bool found_trait_object = false;
+        for(const auto* tobj_p : trait_objects)
+        {
+            const auto& e = tobj_p->data().as_TraitObject();
+            const auto& trait = this->m_crate.get_trait_by_path(sp, e.m_trait.m_path.m_path);
+
+            ::HIR::GenericPath final_trait_path;
+            const auto* fcn_ptr = this->trait_contains_method(sp, e.m_trait.m_path, trait, ::HIR::TypeRef::new_self(), method_name,  final_trait_path);
+            if( !fcn_ptr || fcn_ptr->m_receiver != ::HIR::Function::Receiver::Custom ) {
+                continue ;
+            }
+            if(const auto* self_ty_p = check_method_receiver(sp, *fcn_ptr, ty, access))
+            {
+                DEBUG("- Found trait " << final_trait_path << " (trait object in custom receiver)");
+                if(e.m_trait.m_hrtbs) {
+                    auto pps = e.m_trait.m_hrtbs->make_empty_params(true);
+                    final_trait_path.m_params = MonomorphHrlsOnly(pps).monomorph_path_params(sp, final_trait_path.m_params, true);
+                }
+                possibilities.push_back(::std::make_pair(borrow_type, ::HIR::Path(self_ty_p->clone(), mv$(final_trait_path), method_name, {}) ));
+                DEBUG("++ " << possibilities.back());
+                rv = true;
+                found_trait_object = true;
+            }
+        }
         if( found_trait_object )
         {
             return rv;

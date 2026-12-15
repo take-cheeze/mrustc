@@ -16,6 +16,7 @@
 #include <hir_typeck/static.hpp>    // StaticTraitResolve
 #include <hir/item_path.hpp>
 #include <deque>
+#include <cstring>
 #include <algorithm>
 #include "target.hpp"
 #include "mangling.hpp"
@@ -344,6 +345,13 @@ namespace {
         for(auto& vi : mod.m_value_items)
         {
             bool emit = is_visible && vi.second.publicity.is_global();
+            // A static lifted from a constant (static_borrow_constants) is private, so that glob imports do not see
+            // it (`pub use core::alloc::*` would import core's into alloc). Generic code instantiated in another crate
+            // can still refer to it (mold 3's `const R_FUNCALL: &'static [u32]` in a trait impl), so it is always
+            // emitted.
+            if( ::std::strncmp(vi.first.c_str(), "lifted#", 7) == 0 ) {
+                emit = true;
+            }
             auto p = mod_path + vi.first;
             if( ::std::any_of(state.crate.m_lang_items.begin(), state.crate.m_lang_items.end(), [&](const auto& e){ return e.second == p; }) ) {
                 emit = true;
@@ -1542,6 +1550,22 @@ void Trans_Enumerate_FillFrom_PathMono(EnumState& state, ::HIR::Path path_mono)
 {
     Span    sp;
     TRACE_FUNCTION_F(path_mono);
+    // A method's late-bound lifetimes can survive monomorphisation of a caller's path (`poll_notified<'M0, 'M1>`, from an
+    // `Option<&mut Context<'_>>` argument). Trans does not use lifetimes, so they are erased before the duplicate check.
+    struct EraseLifetimeParams: public Monomorphiser {
+        ::HIR::TypeRef get_type(const Span& sp, const ::HIR::GenericRef& g) const override {
+            return ::HIR::TypeRef(g);
+        }
+        ::HIR::ConstGeneric get_value(const Span& sp, const ::HIR::GenericRef& g) const override {
+            return ::HIR::ConstGeneric(g);
+        }
+        ::HIR::LifetimeRef get_lifetime(const Span& sp, const ::HIR::GenericRef& g) const override {
+            return ::HIR::LifetimeRef();
+        }
+    };
+    if( monomorphise_path_needed(path_mono, /*ignore_lifetimes=*/false) ) {
+        path_mono = EraseLifetimeParams().monomorph_path(sp, path_mono);
+    }
     // Don't want duplicates of lifetime-generic items
     ASSERT_BUG(sp, !monomorphise_path_needed(path_mono, /*ignore_lifetimes=*/false), "Path " << path_mono << " is generic");
     // TODO: If already in the list, return early

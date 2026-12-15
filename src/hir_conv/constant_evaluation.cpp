@@ -1082,6 +1082,30 @@ namespace MIR { namespace eval {
             {
                 const auto& s = *ent.as_Static();
 
+                // A generic static (a borrow of a generic constant promoted to a static, `&Self::R_TLSDESC` in a
+                // trait's provided constant): its value depends on the parameters, so it is evaluated per path, as a
+                // generic constant is, not once into `m_value_res`. Imported ones have no `m_value_res` at all.
+                if( s.m_params.is_generic() && (s.m_value || s.m_value.m_mir) )
+                {
+                    if(out_ty) {
+                        *out_ty = const_ms.monomorph_type(state.sp, s.m_type);
+                    }
+                    auto it = s.m_monomorph_cache.find(p);
+                    if( it == s.m_monomorph_cache.end() )
+                    {
+                        auto& item = const_cast<::HIR::Static&>(s);
+                        ::HIR::ItemPath mod_ip { item.m_value.m_state->m_mod_path };
+                        auto nvs = NewvalState(item.m_value.m_state->m_module, mod_ip, FMT("static" << &item << "#"));
+                        auto eval = ::HIR::Evaluator(item.m_value.span(), root_resolve.m_crate, nvs);
+                        eval.resolve.set_both_generics_raw(impl_params_def, &s.m_params);
+                        DEBUG("- Evaluate monomorphed static " << p);
+                        auto ty = const_ms.monomorph_type( item.m_value.span(), item.m_type );
+                        auto val = eval.evaluate_constant(::HIR::ItemPath(p), item.m_value, std::move(ty), std::move(const_ms));
+                        it = item.m_monomorph_cache.insert(std::make_pair(p.clone(), std::move(val))).first;
+                    }
+                    return StaticRefPtr::allocate(std::move(p), &it->second);
+                }
+
                 if( !s.m_value_generated )
                 {
                     // If there's no MIR and no HIR then this is an external static (which can only be borrowed)
@@ -1327,6 +1351,9 @@ namespace MIR { namespace eval {
                 auto temp_pp_impl = impl_params_def ? impl_params_def->make_nop_params(0) : HIR::PathParams();
                 auto temp_pp_method = c.m_params.make_nop_params(1);
                 MonomorphState  temp_ms;
+                // `Self` in a trait's provided value is the type that `get_ent_fullpath` resolved
+                // the path to. Without it, `Self` is an unbound ivar, which matches every impl of the trait.
+                temp_ms.self_ty = const_ms.self_ty.clone();
                 temp_ms.pp_impl = &temp_pp_impl;
                 temp_ms.pp_method = &temp_pp_method;
                 DEBUG("- Evaluate " << p);
@@ -1744,8 +1771,14 @@ namespace {
                 dst.write_uint(state, ti.bits, res);
                 break; }
             case ::MIR::eBinOp::MUL: {
-                auto res =  ti.mask(l * r);
-                if( l != 0 && r != 0 ) {
+                // Below 128 bits the operands are under 2^64, so the product is exact in 128 bits, and it overflows the
+                // type if truncating it changes it. (A wrapped product can still be above both operands: 300 * 300 as u16.)
+                auto full = l * r;
+                auto res =  ti.mask(full);
+                if( ti.bits < 128 ) {
+                    did_overflow = full != res;
+                }
+                else if( l != 0 && r != 0 ) {
                     did_overflow = res < l || res < r;
                 }
                 if( did_overflow && saturate ) {
@@ -1833,7 +1866,15 @@ namespace {
                 break; }
             case ::MIR::eBinOp::MUL: {
                 auto res = l * r;
-                if( l != 0 && r != 0 ) {
+                if( ti.bits < 128 ) {
+                    // Below 128 bits the operands are under 2^63 in magnitude, so the product is exact in 128 bits. It
+                    // overflows the type if it is not the sign extension of its low `ti.bits` bits: -30000 * 2 as i16.
+                    // The low bits of the two's complement value (TypeInfo::mask(S128) negates a negative value instead).
+                    auto m = res.get_inner() & ((U128(1) << ti.bits) - 1u);
+                    auto ext = (m >> (ti.bits - 1)) != U128(0) ? (m | (~U128(0) << ti.bits)) : m;
+                    did_overflow = ext != res.get_inner();
+                }
+                else if( l != 0 && r != 0 ) {
                     if( res.u_abs() < l.u_abs() || res.u_abs() < r.u_abs() ) {
                         did_overflow = true;
                     }
@@ -3393,6 +3434,14 @@ namespace {
                 switch(pc)
                 {
                 case ::HIR::Visitor::PathContext::VALUE: {
+                    // An enum variant constructor (`E::<true>::V(..)`) is not a value item of a module: it takes the
+                    // enum's parameters.
+                    if( p.m_path.components().size() >= 2 ) {
+                        const auto& parent = m_crate.get_typeitem_by_path(sp, p.m_path, false, /*ignore_last_node=*/true);
+                        if( const auto* e = parent.opt_Enum() ) {
+                            return (*e)->m_params;
+                        }
+                    }
                     auto& vi = m_crate.get_valitem_by_path(sp, p.m_path);
                     TU_MATCH_HDRA( (vi), { )
                     TU_ARMA(Import, e)  BUG(sp, "Module Import");
