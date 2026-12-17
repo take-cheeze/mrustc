@@ -717,7 +717,7 @@ namespace
             return nullptr;
         }
     };
-    const ::MIR::Function* get_called_mir(const ::MIR::TypeResolve& state, const TransList* list, const ::HIR::Path& path, ParamsSet& params)
+    const ::MIR::Function* get_called_mir(const ::MIR::TypeResolve& state, const TransList* list, const ::HIR::Path& path, ParamsSet& params, ::HIR::Function::Markings::Inline* inline_hint = nullptr)
     {
         MonomorphState  out_params;
         auto e = state.m_resolve.get_value(state.sp, path, out_params, /*sig_only*/false, &params.impl_params_def);
@@ -746,6 +746,8 @@ namespace
             DEBUG("fcn_params = " << *params.fcn_params);
 
             const auto& hir_fcn = *it->second->ptr;
+            if( inline_hint )
+                *inline_hint = hir_fcn.m_markings.inline_type;
             if( it->second->monomorphised.code ) {
                 //DEBUG("Found monomorphised - PP=" << params.impl_params << "," << *params.fcn_params);
                 return &*it->second->monomorphised.code;
@@ -1421,7 +1423,8 @@ bool MIR_Optimise_Inlining(::MIR::TypeResolve& state, ::MIR::Function& fcn, bool
             }
 
             Cloner  cloner { state.sp, state.m_resolve, *te };
-            const auto* called_mir = get_called_mir(state, list, path,  cloner.params);
+            ::HIR::Function::Markings::Inline inline_hint = ::HIR::Function::Markings::Inline::Auto;
+            const auto* called_mir = get_called_mir(state, list, path,  cloner.params, &inline_hint);
             if( !called_mir )
                 continue ;
             if( called_mir == &fcn )
@@ -1434,7 +1437,16 @@ bool MIR_Optimise_Inlining(::MIR::TypeResolve& state, ::MIR::Function& fcn, bool
             // Inline IF:
             // - First BB ends with a call and total count is 3
             // - Statement count smaller than 10
-            if( ! H::can_inline(path, *called_mir, te->args, minimal) )
+            // - Or the callee asks for it with #[inline] (not with #[inline(never)]), up to a size cap
+            bool by_hint = false;
+            if( inline_hint == ::HIR::Function::Markings::Inline::Always || inline_hint == ::HIR::Function::Markings::Inline::Normal )
+            {
+                size_t count = 0;
+                for(const auto& bb : called_mir->blocks)
+                    count += bb.statements.size();
+                by_hint = count < 100;
+            }
+            if( !by_hint && ! H::can_inline(path, *called_mir, te->args, minimal) )
             {
                 DEBUG("Can't inline " << path);
                 continue ;

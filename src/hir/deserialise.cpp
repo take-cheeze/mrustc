@@ -18,6 +18,9 @@ namespace {
 #include "serialise_lowlevel.hpp"
 #include <typeinfo>
 
+// The tag before the inline markings appended at the end of a crate record (serialise.cpp writes it).
+static const uint8_t INLINE_MARKINGS_TAG = 0x49;
+
 namespace {
     bool des_debug_enabled() {
         static unsigned enabled = 0;
@@ -1772,6 +1775,43 @@ namespace {
 
         rv.m_ext_libs = deserialise_vec< ::HIR::ExternLibrary>();
         rv.m_link_paths = deserialise_vec< ::std::string>();
+
+        // The inline markings appended at the end of a new crate record (see serialise.cpp). An older
+        // file ends here, and the read of the tag then fails: no markings.
+        try {
+            if( m_in.read_u8() == INLINE_MARKINGS_TAG )
+            {
+                size_t nmods = m_in.read_count();
+                for(size_t i = 0; i < nmods; i ++)
+                {
+                    auto mod_path = m_in.read_string();
+                    auto* mod = &rv.m_root_module;
+                    size_t at = 0;
+                    while( mod && at < mod_path.size() )
+                    {
+                        size_t sep = mod_path.find("::", at);
+                        auto part = mod_path.substr(at, sep == ::std::string::npos ? ::std::string::npos : sep - at);
+                        auto it = mod->m_mod_items.find( RcString(part) );
+                        mod = (it == mod->m_mod_items.end() || !it->second.ent.is_Module()) ? nullptr : it->second.ent.as_Module().get();
+                        at = sep == ::std::string::npos ? mod_path.size() : sep + 2;
+                    }
+                    size_t nfuncs = m_in.read_count();
+                    for(size_t j = 0; j < nfuncs; j ++)
+                    {
+                        auto fname = m_in.read_istring();
+                        auto marking = static_cast<::HIR::Function::Markings::Inline>(m_in.read_u8());
+                        if( mod ) {
+                            auto it = mod->m_value_items.find( fname );
+                            if( it != mod->m_value_items.end() && it->second.ent.is_Function() )
+                                it->second.ent.as_Function()->m_markings.inline_type = marking;
+                        }
+                    }
+                }
+            }
+        }
+        catch(const ::std::runtime_error&) {
+            // an older file: no inline markings
+        }
 
         //rv.m_proc_macros = deserialise_vec< ::HIR::ProcMacro>();
 

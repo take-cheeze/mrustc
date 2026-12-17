@@ -12,6 +12,10 @@
 #include "serialise_lowlevel.hpp"
 #include "../hir_typeck/monomorph.hpp"  // monomorphise_path_needed
 
+// The tag before the inline markings appended at the end of a crate record (docs: the deserialiser reads
+// the end of an older file as no markings). Shared by serialise.cpp and deserialise.cpp.
+static const uint8_t INLINE_MARKINGS_TAG = 0x49;
+
 //namespace {
     class HirSerialiser
     {
@@ -472,6 +476,37 @@
             }
             serialise_vec(crate.m_ext_libs);
             serialise_vec(crate.m_link_paths);
+
+            // Appended after every other field (so a file written before it still reads): the inline
+            // markings of the functions, which the inliner honours on a callee loaded from here.
+            m_out.write_u8(INLINE_MARKINGS_TAG);
+            // One record per module (root path ""), each with the functions of that module that have a
+            // marking other than Auto. The count comes first, so the reader knows where the block ends.
+            ::std::vector< ::std::pair<const ::HIR::Module*, ::std::string> > mods;
+            ::std::function<void(const ::HIR::Module&, const ::std::string&)> collect =
+                [&](const ::HIR::Module& mod, const ::std::string& mod_path) {
+                    mods.push_back( { &mod, mod_path } );
+                    for(const auto& nm : mod.m_mod_items)
+                        if( const auto* sub = nm.second.ent.opt_Module() )
+                            collect(**sub, mod_path.empty() ? ::std::string(nm.first.c_str()) : mod_path + "::" + nm.first.c_str());
+                };
+            collect(crate.m_root_module, "");
+            m_out.write_count(mods.size());
+            for(const auto& m : mods)
+            {
+                ::std::vector< ::std::pair< ::RcString, ::HIR::Function::Markings::Inline> > marked;
+                for(const auto& im : m.first->m_value_items)
+                    if( const auto* f = im.second.ent.opt_Function() )
+                        if( (*f)->m_markings.inline_type != ::HIR::Function::Markings::Inline::Auto )
+                            marked.push_back( { im.first, (*f)->m_markings.inline_type } );
+                m_out.write_string(m.second);
+                m_out.write_count(marked.size());
+                for(const auto& f : marked)
+                {
+                    m_out.write_string(f.first);
+                    m_out.write_u8(static_cast<uint8_t>(f.second));
+                }
+            }
         }
         void serialise(const ::HIR::ExternLibrary& lib)
         {
