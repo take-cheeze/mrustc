@@ -35,6 +35,37 @@ void Trans_Codegen(const ::std::string& outfile, CodegenOutput out_ty, const Tra
     }
 
     // 1. Emit structure/type definitions.
+    // - The field types of the aggregates first: a field of a struct is not always a type the list
+    //   names on its own, and the code generators need its layout (the monomir dump's type records).
+    {
+        ::StaticTraitResolve resolve { *crate_ptr };
+        ::std::set< ::HIR::TypeRef> seen;
+        ::std::vector< ::HIR::TypeRef> queue;
+        for(const auto& t : list.m_types) {
+            queue.push_back( t.first.clone() );
+        }
+        while( !queue.empty() )
+        {
+            ::HIR::TypeRef ty = mv$(queue.back());
+            queue.pop_back();
+            bool aggregate = ty.data().is_Tuple();
+            if( const auto* te = ty.data().opt_Path() ) {
+                aggregate = te->binding.is_Struct() || te->binding.is_Enum() || te->binding.is_Union();
+            }
+            if( !aggregate )
+                continue ;
+            const TypeRepr* repr = Target_GetTypeRepr(sp, resolve, ty);
+            if( !repr )
+                continue ;
+            for(const auto& f : repr->fields)
+            {
+                if( !seen.insert(f.ty.clone()).second )
+                    continue ;
+                list.m_types.push_back( ::std::make_pair(f.ty.clone(), false) );
+                queue.push_back( f.ty.clone() );
+            }
+        }
+    }
     // - Emit in the order they're needed.
     for(const auto& ty : list.m_types)
     {
