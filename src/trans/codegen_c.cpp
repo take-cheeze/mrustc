@@ -419,28 +419,26 @@ namespace {
                     << "\treturn false;\n"
                     << "}\n"
                     << "static inline bool __builtin_mul_overflow_i8(int8_t a, int8_t b, int8_t* out) {\n"
-                    << "\t*out = a*b;\n"    // Wait, this isn't valid?
-                    << "\tif(b == 0) return false;\n"
-                    << "\tif(a > INT8_MAX/b)  return true;\n"
-                    << "\tif(a < INT8_MIN/b)  return true;\n"
-                    << "\tif( (a == -1) && (b == INT8_MIN))  return true;\n"
-                    << "\tif( (b == -1) && (a == INT8_MIN))  return true;\n"
-                    << "\treturn false;\n"
+                    << "\t*out = (int8_t)((uint8_t)a * (uint8_t)b);\n"
+                    << "\tif(a == 0 || b == 0) return false;\n"
+                    << "\tif(a == -1) return b == INT8_MIN;\n"
+                    << "\tif(b == -1) return a == INT8_MIN;\n"
+                    << "\tif(a > 0) return b > 0 ? a > INT8_MAX / b : b < INT8_MIN / a;\n"
+                    << "\treturn b > 0 ? a < INT8_MIN / b : a < INT8_MAX / b;\n"
                     << "}\n"
                     << "static inline bool __builtin_mul_overflow_u16(uint16_t a, uint16_t b, uint16_t* out) {\n"
-                    << "\t*out = a*b;\n"
+                    << "\t*out = (uint16_t)((unsigned)a * (unsigned)b);\n"    // 16-bit operands promote to `int`, whose range the product can leave
                     << "\tif(b == 0) return false;\n"
                     << "\tif(a > UINT16_MAX/b)  return true;\n"
                     << "\treturn false;\n"
                     << "}\n"
                     << "static inline bool __builtin_mul_overflow_i16(int16_t a, int16_t b, int16_t* out) {\n"
-                    << "\t*out = a*b;\n"    // Wait, this isn't valid?
-                    << "\tif(b == 0) return false;\n"
-                    << "\tif(a > INT16_MAX/b)  return true;\n"
-                    << "\tif(a < INT16_MIN/b)  return true;\n"
-                    << "\tif( (a == -1) && (b == INT16_MIN))  return true;\n"
-                    << "\tif( (b == -1) && (a == INT16_MIN))  return true;\n"
-                    << "\treturn false;\n"
+                    << "\t*out = (int16_t)((unsigned)a * (unsigned)b);\n"    // 16-bit operands promote to `int`, whose range the product can leave
+                    << "\tif(a == 0 || b == 0) return false;\n"
+                    << "\tif(a == -1) return b == INT16_MIN;\n"
+                    << "\tif(b == -1) return a == INT16_MIN;\n"
+                    << "\tif(a > 0) return b > 0 ? a > INT16_MAX / b : b < INT16_MIN / a;\n"
+                    << "\treturn b > 0 ? a < INT16_MIN / b : a < INT16_MAX / b;\n"
                     << "}\n"
                     << "static inline bool __builtin_mul_overflow_u32(uint32_t a, uint32_t b, uint32_t* out) {\n"
                     << "\t*out = a*b;\n"
@@ -449,13 +447,12 @@ namespace {
                     << "\treturn false;\n"
                     << "}\n"
                     << "static inline bool __builtin_mul_overflow_i32(int32_t a, int32_t b, int32_t* out) {\n"
-                    << "\t*out = a*b;\n"    // Wait, this isn't valid?
-                    << "\tif(b == 0) return false;\n"
-                    << "\tif(a > INT32_MAX/b)  return true;\n"
-                    << "\tif(a < INT32_MIN/b)  return true;\n"
-                    << "\tif( (a == -1) && (b == INT32_MIN))  return true;\n"
-                    << "\tif( (b == -1) && (a == INT32_MIN))  return true;\n"
-                    << "\treturn false;\n"
+                    << "\t*out = (int32_t)((uint32_t)a * (uint32_t)b);\n"
+                    << "\tif(a == 0 || b == 0) return false;\n"
+                    << "\tif(a == -1) return b == INT32_MIN;\n"
+                    << "\tif(b == -1) return a == INT32_MIN;\n"
+                    << "\tif(a > 0) return b > 0 ? a > INT32_MAX / b : b < INT32_MIN / a;\n"
+                    << "\treturn b > 0 ? a < INT32_MIN / b : a < INT32_MAX / b;\n"
                     << "}\n"
                     << "static inline bool __builtin_mul_overflow_u64(uint64_t a, uint64_t b, uint64_t* out) {\n"
                     << "\t*out = a*b;\n"
@@ -464,13 +461,12 @@ namespace {
                     << "\treturn false;\n"
                     << "}\n"
                     << "static inline bool __builtin_mul_overflow_i64(int64_t a, int64_t b, int64_t* out) {\n"
-                    << "\t*out = a*b;\n"    // Wait, this isn't valid?
-                    << "\tif(b == 0) return false;\n"
-                    << "\tif(a > INT64_MAX/b)  return true;\n"
-                    << "\tif(a < INT64_MIN/b)  return true;\n"
-                    << "\tif( (a == -1) && (b == INT64_MIN))  return true;\n"
-                    << "\tif( (b == -1) && (a == INT64_MIN))  return true;\n"
-                    << "\treturn false;\n"
+                    << "\t*out = (int64_t)((uint64_t)a * (uint64_t)b);\n"
+                    << "\tif(a == 0 || b == 0) return false;\n"
+                    << "\tif(a == -1) return b == INT64_MIN;\n"
+                    << "\tif(b == -1) return a == INT64_MIN;\n"
+                    << "\tif(a > 0) return b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a;\n"
+                    << "\treturn b > 0 ? a < INT64_MIN / b : a < INT64_MAX / b;\n"
                     << "}\n"
                     << "static inline bool __builtin_mul_overflow_usize(uintptr_t a, uintptr_t b, uintptr_t* out) {\n"
                     << "\treturn __builtin_mul_overflow_u" << Target_GetCurSpec().m_arch.m_pointer_bits << "(a, b, out);\n"
@@ -517,38 +513,38 @@ namespace {
                     << "\treturn __builtin_add_overflow_u" << Target_GetCurSpec().m_arch.m_pointer_bits << "(a, b, out);\n"
                     << "}\n"
                     << "static inline bool __builtin_sub_overflow_i64(int64_t a, int64_t b, int64_t* o) {\n"
-                    << "\t""*o = a - b;\n"
+                    << "\t""*o = (int64_t)((uint64_t)a - (uint64_t)b);\n"
                     << "\t""return ((b < 0) && (a > INT64_MAX + b)) || ((b > 0) && (a < INT64_MIN + b));\n"
                     << "}\n"
                     << "static inline bool __builtin_sub_overflow_i32(int32_t a, int32_t b, int32_t* o) {\n"
-                    << "\t""*o = a - b;\n"
+                    << "\t""*o = (int32_t)((uint32_t)a - (uint32_t)b);\n"
                     << "\t""return ((b < 0) && (a > INT32_MAX + b)) || ((b > 0) && (a < INT32_MIN + b));\n"
                     << "}\n"
                     << "static inline bool __builtin_sub_overflow_i16(int16_t a, int16_t b, int16_t* o) {\n"
-                    << "\t""*o = a - b;\n"
+                    << "\t""*o = (int16_t)((uint16_t)a - (uint16_t)b);\n"
                     << "\t""return ((b < 0) && (a > INT16_MAX + b)) || ((b > 0) && (a < INT16_MIN + b));\n"
                     << "}\n"
                     << "static inline bool __builtin_sub_overflow_i8(int8_t a, int8_t b, int8_t* o) {\n"
-                    << "\t""*o = a - b;\n"
+                    << "\t""*o = (int8_t)((uint8_t)a - (uint8_t)b);\n"
                     << "\t""return ((b < 0) && (a > INT8_MAX + b)) || ((b > 0) && (a < INT8_MIN + b));\n"
                     << "}\n"
                     << "static inline bool __builtin_sub_overflow_isize(intptr_t a, intptr_t b, intptr_t* out) {\n"
                     << "\treturn __builtin_sub_overflow_i" << Target_GetCurSpec().m_arch.m_pointer_bits << "(a, b, out);\n"
                     << "}\n"
                     << "static inline bool __builtin_add_overflow_i64(int64_t a, int64_t b, int64_t* o) {\n"
-                    << "\t""*o = a + b;\n"
+                    << "\t""*o = (int64_t)((uint64_t)a + (uint64_t)b);\n"
                     << "\t""return ((b > 0) && (a > INT64_MAX - b)) || ((b < 0) && (a < INT64_MIN - b));\n"
                     << "}\n"
                     << "static inline bool __builtin_add_overflow_i32(int32_t a, int32_t b, int32_t* o) {\n"
-                    << "\t""*o = a + b;\n"
+                    << "\t""*o = (int32_t)((uint32_t)a + (uint32_t)b);\n"
                     << "\t""return ((b > 0) && (a > INT32_MAX - b)) || ((b < 0) && (a < INT32_MIN - b));\n"
                     << "}\n"
                     << "static inline bool __builtin_add_overflow_i16(int16_t a, int16_t b, int16_t* o) {\n"
-                    << "\t""*o = a + b;\n"
+                    << "\t""*o = (int16_t)((uint16_t)a + (uint16_t)b);\n"
                     << "\t""return ((b > 0) && (a > INT16_MAX - b)) || ((b < 0) && (a < INT16_MIN - b));\n"
                     << "}\n"
                     << "static inline bool __builtin_add_overflow_i8(int8_t a, int8_t b, int8_t* o) {\n"
-                    << "\t""*o = a + b;\n"
+                    << "\t""*o = (int8_t)((uint8_t)a + (uint8_t)b);\n"
                     << "\t""return ((b > 0) && (a > INT8_MAX - b)) || ((b < 0) && (a < INT8_MIN - b));\n"
                     << "}\n"
                     << "static inline bool __builtin_add_overflow_isize(intptr_t a, intptr_t b, intptr_t* out) {\n"
@@ -1728,7 +1724,13 @@ namespace {
                     m_of << "union u_" << Trans_Mangle(te.path) << ";\n";
                     }
                 TU_ARMA(Enum, tpb) {
-                    m_of << "struct e_" << Trans_Mangle(te.path) << ";\n";
+                    const auto* repr = Target_GetTypeRepr(sp, m_resolve, ty);
+                    if( is_numeric_enum(repr) ) {
+                        m_of << "typedef "; emit_ctype(repr->fields.back().ty); m_of << "e_" << Trans_Mangle(te.path) << ";\n";
+                    }
+                    else {
+                        m_of << "typedef struct e_" << Trans_Mangle(te.path) << " e_" << Trans_Mangle(te.path) << ";\n";
+                    }
                     }
                 }
                 }
@@ -2170,6 +2172,12 @@ namespace {
             return false;
         }
 
+        /// Check whether this is a "C-style" numeric enum with no data.
+        bool is_numeric_enum(const TypeRepr* repr)
+        {
+            return repr->fields.size() == 1 && repr->variants.is_Values();
+        }
+
         const HIR::TypeRef& emit_enum_path(const TypeRepr* repr, const TypeRepr::FieldPath& path)
         {
             if( is_enum_tag(repr, path.index) )
@@ -2178,7 +2186,8 @@ namespace {
                 if( m_embedded_tags.count(repr) ) {
                     m_of << ".DATA";
                 }
-                m_of << ".TAG";
+                if( !is_numeric_enum(repr) )
+                    m_of << ".TAG";
                 assert(path.sub_fields.empty());
             }
             else
@@ -2193,7 +2202,8 @@ namespace {
                     if( m_embedded_tags.count(repr) ) {
                         m_of << ".DATA";
                     }
-                    m_of << ".TAG";
+                    if ( !is_numeric_enum(repr) )
+                        m_of << ".TAG";
                     assert(&fld == &path.sub_fields.back());
                 }
                 else if( /*!repr->variants.is_None() ||*/ TU_TEST1(ty->data(), Path, .binding.is_Enum()) ) {
@@ -2246,7 +2256,21 @@ namespace {
             }
 
             m_of << "// enum " << p << "\n";
-            m_of << "struct e_" << Trans_Mangle(p) << " {\n";
+
+            const bool is_numeric = is_numeric_enum(repr);
+            if( is_numeric )
+            {
+                // ABI must match an integer for repr(C) and repr(Int), but explicitly-sized enums are a C23 feature.
+                const auto& underlying = repr->fields.back().ty;
+                m_of << "typedef ";
+                emit_ctype(underlying);
+                m_of << "e_" << Trans_Mangle(p) << ";\n";
+            }
+            else
+            {
+                m_of << "typedef struct e_" << Trans_Mangle(p) << " {\n";
+            }
+
 
             // HACK: For NonZero optimised enums, emit a struct with a single field
             // - This avoids a bug in GCC5 where it would generate incorrect code if there's a union here.
@@ -2259,18 +2283,10 @@ namespace {
                 m_of << ";\n";
                 m_of << "\t} DATA;\n";
             }
-            // If there's only one field - it's either a single variant, or a value enum
+            // If there's only one field, and not a value enum, it's a single variant.
             else if( repr->fields.size() == 1 )
             {
-                if( repr->variants.is_Values() )
-                {
-                    // Tag only.
-                    // - A value-only enum.
-                    m_of << "\t";
-                    emit_ctype(repr->fields.back().ty, FMT_CB(os, os << "TAG"));
-                    m_of << ";\n";
-                }
-                else
+                if( !is_numeric )
                 {
                     m_of << "\tunion {\n";
                     m_of << "\t\t";
@@ -2350,10 +2366,11 @@ namespace {
                 TODO(sp, "No common offsets and more than one field, is this possible? - " << item_ty);
             }
 
-            m_of << "};\n";
+            if( !is_numeric )
+                m_of << "} e_" << Trans_Mangle(p) << ";\n";
 
             size_t exp_size = (repr->size > 0 ? repr->size : (m_options.disallow_empty_structs ? 1 : 0));
-            m_of << "typedef char sizeof_assert_" << Trans_Mangle(p) << "[ (sizeof(struct e_" << Trans_Mangle(p) << ") == " << exp_size << ") ? 1 : -1 ];\n";
+            m_of << "typedef char sizeof_assert_" << Trans_Mangle(p) << "[ (sizeof(e_" << Trans_Mangle(p) << ") == " << exp_size << ") ? 1 : -1 ];\n";
 
             m_mir_res = nullptr;
         }
@@ -2730,6 +2747,10 @@ namespace {
         }
 
         void print_escaped_string(const std::string& s)
+        {
+            print_escaped_string_inner(s.c_str(), s.c_str() + s.size());
+        }
+        void print_escaped_string(const RcString& s)
         {
             print_escaped_string_inner(s.c_str(), s.c_str() + s.size());
         }
@@ -4221,7 +4242,7 @@ namespace {
                 TU_ARMA(EnumVariant, ve) {
                     const auto& tyi = m_crate.get_typeitem_by_path(sp, ve.path.m_path);
                     MIR_ASSERT(mir_res, tyi.is_Enum(), "");
-                    const auto* enm_p = &tyi.as_Enum();
+                    const auto* enm_p = &*tyi.as_Enum();
 
                     ::HIR::TypeRef  tmp;
                     const auto& ty = mir_res.get_lvalue_type(tmp, e.dst);
@@ -4275,7 +4296,10 @@ namespace {
                         }
                     TU_ARMA(Values, re) {
                         if( re.field.index == 0 ) {
-                            emit_lvalue(e.dst); m_of << ".TAG = "; emit_enum_variant_val(repr, ve.index);
+                            emit_lvalue(e.dst);
+                            if ( !is_numeric_enum(repr) )
+                                m_of << ".TAG";
+                            m_of << "= "; emit_enum_variant_val(repr, ve.index);
                         }
                         else {
                             emit_lvalue(e.dst); m_of << ".DATA.TAG = "; emit_enum_variant_val(repr, ve.index);
@@ -4363,14 +4387,16 @@ namespace {
                         m_of << ".hi";
                     }
                     else if( ty.data().is_Path() && ty.data().as_Path().binding.is_Enum() ) {
+                        const auto* repr = Target_GetTypeRepr(sp, m_resolve, ty);
+                        MIR_ASSERT(mir_res, is_numeric_enum(repr), "int128 enum should be a numeric enum: " << ty);
                         emit_lvalue(dst);
                         m_of << ".lo = ";
                         emit_lvalue(ve.val);
-                        m_of << ".TAG; ";
+                        m_of << "; ";
                         emit_lvalue(dst);
                         m_of << ".hi = ";
                         emit_lvalue(ve.val);
-                        m_of << ".TAG < 0 ? -1 : 0";
+                        m_of << " < 0 ? -1 : 0";
                     }
                     else {
                         // Cast from small to i128/u128
@@ -4480,9 +4506,11 @@ namespace {
             }
             if (ve.type.data().is_Primitive() && ty.data().is_Path() && ty.data().as_Path().binding.is_Enum())
             {
+                const auto* repr = Target_GetTypeRepr(sp, m_resolve, ty);
                 emit_lvalue(ve.val);
                 // NOTE: Embedded tag enums can't be cast
-                m_of << ".TAG";
+                if( !is_numeric_enum(repr) )
+                    m_of << ".TAG";
                 special = true;
             }
             if (!special)
@@ -4657,7 +4685,10 @@ namespace {
                     if( e.field.index != 0 ) {
                         m_of << ".DATA";
                     }
-                    m_of << ".TAG == ";
+                    if( !is_numeric_enum(repr) ) {
+                        m_of << ".TAG";
+                    }
+                    m_of << " == ";
                     // Handle signed values
                     if( is_signed ) {
                         m_of << static_cast<int64_t>(e.values[odd_arm]);
@@ -4676,7 +4707,10 @@ namespace {
                 if( e.field.index != 0 ) {
                     m_of << ".DATA";
                 }
-                m_of << ".TAG) {\n";
+                if( !is_numeric_enum(repr) ) {
+                    m_of << ".TAG";
+                }
+                m_of << ") {\n";
                 for(size_t j = 0; j < n_arms; j ++)
                 {
                     // Handle signed values
@@ -5520,6 +5554,13 @@ namespace {
                 MIR_TODO(mir_res, "Translate to MSVC");
             }
         }
+        void emit_aarch64_crc32(const Asm2TplMatch& m, const RepeatLitStr& indent, const char* insn)
+        {
+            m_of << indent << "__asm__(\".arch_extension crc\\n\\t" << insn << "\"";
+            m_of << " : \"=r\"("; emit_lvalue(m.output(0)); m_of << ")";
+            m_of << " : \"0\"("; emit_param(m.input(0)); m_of << "), \"r\"("; emit_param(m.input(1)); m_of << ")";
+            m_of << ");\n";
+        }
         void emit_asm2_gcc(const ::MIR::TypeResolve& mir_res, const ::MIR::Statement& stmt, unsigned indent_level)
         {
             auto indent = RepeatLitStr{ "\t", static_cast<int>(indent_level) };
@@ -5594,26 +5635,22 @@ namespace {
             // AARCH64 CRC32 assembly instructions
             else if( m.matches_template({"crc32b {0:w}, {0:w}, {1:w}"}, {"inout:reg", "in:reg"}) )
             {
-                m_of << indent << "__builtin_aarch64_crc32b("; emit_param(m.input(0)); m_of << ", "; emit_param(m.input(1));
-                m_of << ");\n";
+                emit_aarch64_crc32(m, indent, "crc32b %w0, %w0, %w2");
                 return;
             }
             else if( m.matches_template({"crc32h {0:w}, {0:w}, {1:w}"}, {"inout:reg", "in:reg"}) )
             {
-                m_of << indent << "__builtin_aarch64_crc32h("; emit_param(m.input(0)); m_of << ", "; emit_param(m.input(1));
-                m_of << ");\n";
+                emit_aarch64_crc32(m, indent, "crc32h %w0, %w0, %w2");
                 return;
             }
             else if( m.matches_template({"crc32w {0:w}, {0:w}, {1:w}"}, {"inout:reg", "in:reg"}) )
             {
-                m_of << indent << "__builtin_aarch64_crc32w("; emit_param(m.input(0)); m_of << ", "; emit_param(m.input(1));
-                m_of << ");\n";
+                emit_aarch64_crc32(m, indent, "crc32w %w0, %w0, %w2");
                 return;
             }
             else if( m.matches_template({"crc32x {0:w}, {0:w}, {1:x}"}, {"inout:reg", "in:reg"}) )
             {
-                m_of << indent << "__builtin_aarch64_crc32x("; emit_param(m.input(0)); m_of << ", "; emit_param(m.input(1));
-                m_of << ");\n";
+                emit_aarch64_crc32(m, indent, "crc32x %w0, %w0, %x2");
                 return;
             }
             // HACK: Abort on various `v*` operations, as they have overly complex register specs that gcc doesn't like
@@ -6190,20 +6227,54 @@ namespace {
                     break;
                 }
                 };
+            auto emit_atomic_bitwise_cast = [&]() {
+                const auto& ty = params.m_types.at(0);
+                m_of << "(";
+                if(ty.data().is_Pointer()) {
+                    m_of << "uintptr_t ";
+                }
+                else {
+                    emit_ctype(ty);
+                }
+                m_of << "_Atomic *)";
+                };
+            auto emit_atomic_arith_arg_cast = [&](AtomicOp op) {
+                if(params.m_types.at(0).data().is_Pointer()) {
+                    switch(op)
+                    {
+                    case AtomicOp::Add:
+                    case AtomicOp::Sub:
+                        m_of << "(ptrdiff_t) ";
+                        break;
+                    case AtomicOp::And:
+                    case AtomicOp::Or:
+                    case AtomicOp::Xor:
+                        m_of << "(uintptr_t) ";
+                      break;
+                    }
+                }
+            };
             auto emit_atomic_arith = [&](AtomicOp op, Ordering ordering) {
                 emit_lvalue(e.ret_val); m_of << " = ";
+                const auto& ty = params.m_types.at(0);
+                if(ty.data().is_Pointer()) {
+                    m_of << "(";
+                    emit_ctype(ty);
+                    m_of << ")";
+                }
                 switch(m_compiler)
                 {
                 case Compiler::Gcc:
                     switch(op)
                     {
-                    case AtomicOp::Add: m_of << "atomic_fetch_add_explicit";   break;
-                    case AtomicOp::Sub: m_of << "atomic_fetch_sub_explicit";   break;
-                    case AtomicOp::And: m_of << "atomic_fetch_and_explicit";   break;
-                    case AtomicOp::Or:  m_of << "atomic_fetch_or_explicit";    break;
-                    case AtomicOp::Xor: m_of << "atomic_fetch_xor_explicit";   break;
+                    case AtomicOp::Add: m_of << "atomic_fetch_add_explicit("; emit_atomic_cast();          break;
+                    case AtomicOp::Sub: m_of << "atomic_fetch_sub_explicit("; emit_atomic_cast();          break;
+                    // Cast lhs pointers to integers, since Clang does not allow bitwise atomic operations on pointers.
+                    case AtomicOp::And: m_of << "atomic_fetch_and_explicit("; emit_atomic_bitwise_cast();  break;
+                    case AtomicOp::Or:  m_of << "atomic_fetch_or_explicit(";  emit_atomic_bitwise_cast();  break;
+                    case AtomicOp::Xor: m_of << "atomic_fetch_xor_explicit("; emit_atomic_bitwise_cast();  break;
                     }
-                    m_of << "("; emit_atomic_cast(); emit_param(e.args.at(0)); m_of << ", "; emit_param(e.args.at(1)); m_of << ", " << get_atomic_ty_gcc(ordering) << ")";
+                    emit_param(e.args.at(0)); m_of << ", "; emit_atomic_arith_arg_cast(op); emit_param(e.args.at(1)); m_of << ", " << get_atomic_ty_gcc(ordering) << ")";
                     break;
                 case Compiler::Msvc:
                     switch(op)
@@ -6519,12 +6590,12 @@ namespace {
             else if( name == "three_way_compare" ) {
                 const auto& t = params.m_types.at(0);
                 if( type_is_emulated_i128(t) ) {
-                    emit_lvalue(e.ret_val); m_of << ".TAG = ";
+                    emit_lvalue(e.ret_val); m_of << " = ";
                     m_of << (t == ::HIR::CoreType::U128 ? "cmp128" : "cmp128s");
                     m_of << "("; emit_param(e.args.at(0)); m_of << ", "; emit_param(e.args.at(1)); m_of << ");\n";
                 }
                 else {
-                    emit_lvalue(e.ret_val); m_of << ".TAG = (";
+                    emit_lvalue(e.ret_val); m_of << " = (";
                         emit_param(e.args.at(0)); m_of << " == "; emit_param(e.args.at(1));
                         m_of << " ? 0 : (";
                         emit_param(e.args.at(0)); m_of << " < "; emit_param(e.args.at(1));
@@ -6627,7 +6698,9 @@ namespace {
                 emit_lvalue(e.ret_val); m_of << " = "; emit_param(e.args.at(0)); m_of << " + "; emit_param(e.args.at(1));
             }
             else if( name == "arith_offset" ) { // addition, with no requirements
-                emit_lvalue(e.ret_val); m_of << " = "; emit_param(e.args.at(0)); m_of << " + "; emit_param(e.args.at(1));
+                std::size_t size = 0;
+                MIR_ASSERT(mir_res, Target_GetSizeOf(sp, m_resolve, params.m_types.at(0), size), "Size of " << params.m_types.at(0) << " is unknown");
+                emit_lvalue(e.ret_val); m_of << " = ("; emit_ctype(params.m_types.at(0)); m_of << "*)((uintptr_t)"; emit_param(e.args.at(0)); m_of << " + (uintptr_t)"; emit_param(e.args.at(1)); m_of << " * (uintptr_t)" << size << ")";
             }
             else if( name == "ptr_offset_from" ) {  // effectively subtraction
                 emit_lvalue(e.ret_val); m_of << " = "; emit_param(e.args.at(0)); m_of << " - "; emit_param(e.args.at(1));
@@ -8430,7 +8503,7 @@ namespace {
                     m_of << "union u_" << Trans_Mangle(te.path);
                     }
                 TU_ARMA(Enum, tpb) {
-                    m_of << "struct e_" << Trans_Mangle(te.path);
+                    m_of << "e_" << Trans_Mangle(te.path);
                     }
                 TU_ARMA(ExternType, tpb) {
                     m_of << "struct x_" << Trans_Mangle(te.path);
