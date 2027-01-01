@@ -1402,6 +1402,14 @@ void PatternRulesetBuilder::append_from(const Span& sp, const ::HIR::Pattern& pa
             )
             throw "";
         }
+        // A named constant of a signed type is sign-extended (a literal already is, see `Parse_PatternValue`)
+        static S128 get_pattern_value_sint(const Span& sp, const ::HIR::Pattern& pat, const ::HIR::Pattern::Value& val) {
+            if( const auto* e = val.opt_Named() ) {
+                assert(e->binding);
+                return EncodedLiteralSlice(e->binding->m_value_res).read_sint();
+            }
+            return S128(get_pattern_value_int(sp, pat, val));
+        }
         static double get_pattern_value_float(const Span& sp, const ::HIR::Pattern& pat, const ::HIR::Pattern::Value& val) {
             TU_MATCH_DEF( ::HIR::Pattern::Value, (val), (e),
             (
@@ -1440,7 +1448,7 @@ void PatternRulesetBuilder::append_from(const Span& sp, const ::HIR::Pattern& pa
             case ::HIR::CoreType::I64:
             case ::HIR::CoreType::I128:
             case ::HIR::CoreType::Isize:
-                return ::MIR::Constant::make_Int({ S128(H::get_pattern_value_int(sp, pat, val)), e });
+                return ::MIR::Constant::make_Int({ H::get_pattern_value_sint(sp, pat, val), e });
             case ::HIR::CoreType::Bool:
                 BUG(sp, "Can't range match on Bool");
                 break;

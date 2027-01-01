@@ -330,14 +330,15 @@ public:
         return ret_neg ? -S128(rv_u) : S128(rv_u);
     }
     S128 operator%(S128 x) const {
-        auto ret_neg = is_neg() != x.is_neg();
+        // The sign of the dividend
+        auto ret_neg = is_neg();
         auto rv_u = u_abs() % x.u_abs();
         return ret_neg ? -S128(rv_u) : S128(rv_u);
     }
 
     bool is_neg() const { return (inner >> 127).truncate_u64() != 0; }
     /// Unsigned absolute value (handles MIN correctly)
-    U128 u_abs() const { if(inner.hi == UINT64_MAX && inner.lo == 0) return inner; if(is_neg()) return (-*this).inner; else return (*this).inner; }
+    U128 u_abs() const { if(is_neg()) return (-*this).inner; else return (*this).inner; }
 
     Ordering ord(const S128& x) const { int c = cmp128s(this->inner, x.inner); if(c == 0) return OrdEqual; return c < 0 ? OrdLess : OrdGreater; }
     bool operator< (const S128& x) const { return cmp128s(this->inner, x.inner) <  0; }
